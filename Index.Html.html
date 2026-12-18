@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>@paujoki • TikTok LIVE Overlay (Putih Biru)</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            iceWhite: '#F8FAFC',
+            softBlueBg: '#EFF6FF',
+            skyTint: '#E0F2FE',
+            iceBorder: '#BAE6FD',
+            skyAccent: '#0284C7',
+            calmBlue: '#2563EB',
+            deepSlate: '#0F172A',
+            mutedSlate: '#475569',
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #F1F5F9;
+      color: #0F172A;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* Subtle checkerboard pattern for transparent overlay preview */
+    .bg-checkerboard {
+      background-color: #E2E8F0;
+      background-image:
+        linear-gradient(45deg, #CBD5E1 25%, transparent 25%),
+        linear-gradient(-45deg, #CBD5E1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #CBD5E1 75%),
+        linear-gradient(-45deg, transparent 75%, #CBD5E1 75%);
+      background-size: 28px 28px;
+      background-position: 0 0, 0 14px, 14px -14px, -14px 0px;
+    }
+
+    /* Calm blue-tinted grid pattern representing gameplay area */
+    .bg-game-grid {
+      background-color: #EFF6FF;
+      background-image:
+        radial-gradient(circle at 50% 45%, rgba(186, 230, 253, 0.45) 0%, rgba(248, 250, 252, 0.92) 75%),
+        linear-gradient(rgba(2, 132, 199, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(2, 132, 199, 0.08) 1px, transparent 1px);
+      background-size: 100% 100%, 44px 44px, 44px 44px;
+    }
+
+    /* Chroma green background for keying */
+    .bg-chroma-green {
+      background-color: #00B140;
+    }
+
+    /* Soft white & blue glass card */
+    .calm-card {
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.95) 0%, rgba(239, 246, 255, 0.93) 100%);
+      border: 2px solid #BAE6FD;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    /* 9:16 scaling wrapper */
+    #overlay-stage-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    #overlay-frame {
+      width: 1080px;
+      height: 1920px;
+      transform-origin: center center;
+      flex-shrink: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      background: #F8FAFC;
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.16), 0 0 0 2px #BAE6FD;
+    }
+
+    /* Fullscreen capture mode */
+    body.fullscreen-capture {
+      background: transparent !important;
+      overflow: hidden !important;
+    }
+
+    body.fullscreen-capture #control-panel,
+    body.fullscreen-capture #preview-quick-bar {
+      display: none !important;
+    }
+
+    body.fullscreen-capture #preview-pane {
+      width: 100vw !important;
+      height: 100vh !important;
+      padding: 0 !important;
+      background: transparent !important;
+    }
+
+    body.fullscreen-capture #overlay-frame {
+      box-shadow: none !important;
+    }
+
+    body.transparent-body {
+      background: transparent !important;
+    }
+
+    /* Sleek custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #F1F5F9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #93C5FD;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #0284C7;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row bg-slate-100 text-deepSlate">
+
+  <!-- Toast Notification (replaces alert/confirm) -->
+  <div
+    id="toast-box"
+    class="fixed top-4 right-4 z-[9999] hidden items-center gap-2 rounded-xl bg-white border border-sky-300 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 shadow-xl transition-all duration-300"
+  >
+    <span class="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0"></span>
+    <span id="toast-text">Tersimpan</span>
+  </div>
+
+  <!-- Floating Button to Restore Controls in Fullscreen Overlay Mode -->
+  <button
+    id="show-controls-btn"
+    type="button"
+    onclick="toggleFullscreenMode()"
+    class="fixed top-3 left-3 z-[9998] hidden items-center gap-2 rounded-xl bg-white/95 hover:bg-sky-50 border border-sky-300 px-3.5 py-2 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md transition cursor-pointer"
+  >
+    <svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+    </svg>
+    <span>Buka Panel Kontrol</span>
+  </button>
+
+  <!-- ========================================================= -->
+  <!-- LEFT PANE: SCALED LIVE 9:16 OVERLAY PREVIEW (1080 x 1920) -->
+  <!-- ========================================================= -->
+  <main
+    id="preview-pane"
+    class="relative flex-1 flex flex-col items-center justify-center p-3 sm:p-5 h-[66vh] lg:h-screen bg-[radial-gradient(ellipse_at_top,_#E0F2FE_0%,_#F1F5F9_75%)] overflow-hidden"
+  >
+    <!-- Quick Preview Mode Toolbar -->
+    <div id="preview-quick-bar" class="mb-2.5 flex flex-wrap items-center justify-center gap-2 z-20">
+      <span class="px-2.5 py-1 rounded-full bg-white border border-sky-200 text-[11px] font-semibold text-slate-700 shadow-sm">
+        9:16 • 1080 × 1920
+      </span>
+      <button
+        type="button"
+        onclick="setGameplayMode('grid')"
+        id="qb-grid"
+        class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer bg-sky-600 border-sky-700 text-white shadow-sm"
+      >
+        Grid Game
+      </button>
+      <button
+        type="button"
+        onclick="setGameplayMode('chroma')"
+        id="qb-chroma"
+        class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer bg-white border-sky-200 text-slate-700 hover:bg-sky-50"
+      >
+        Chroma Hijau
+      </button>
+      <button
+        type="button"
+        onclick="setGameplayMode('transparent')"
+        id="qb-transparent"
+        class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer bg-white border-sky-200 text-slate-700 hover:bg-sky-50"
+      >
+        Transparan
+      </button>
+      <button
+        type="button"
+        onclick="toggleFullscreenMode()"
+        class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition cursor-pointer shadow-sm"
+      >
+        Mode Capture
+      </button>
+    </div>
+
+    <!-- Scaling Container for the 1080x1920 Overlay Frame -->
+    <div id="overlay-stage-wrapper">
+      <div id="overlay-frame">
+
+        <!-- ================================================ -->
+        <!-- 1. TOP BANNER: PROMO EKSPLOR MAP (Clean, No Logo) -->
+        <!-- ================================================ -->
+        <header
+          id="ov-top-banner"
+          class="w-full shrink-0 px-8 pt-7 pb-6 border-b-2 border-sky-200"
+          style="background: linear-gradient(180deg, #FFFFFF 0%, #EFF6FF 100%);"
+        >
+          <!-- Top Bar: PROMO EKSPLOR MAP + Komen atau DM untuk Tanya -->
+          <div class="flex items-center justify-between gap-4 pb-4 mb-4 border-b border-sky-200/90">
+            <div class="flex items-center gap-3.5">
+              <span class="w-3 h-8 rounded-full bg-sky-600"></span>
+              <h1 class="font-display font-extrabold text-[34px] tracking-tight text-slate-900 uppercase">
+                PROMO EKSPLOR MAP
+              </h1>
+            </div>
+            <div class="rounded-full bg-sky-100 border border-sky-300 px-5 py-2">
+              <span class="font-semibold text-[22px] text-sky-900">
+                Komen atau DM untuk Tanya
+              </span>
+            </div>
+          </div>
+
+          <!-- 4 Price Rows in Calm White & Soft Blue -->
+          <div class="grid grid-cols-2 gap-3.5 text-[25px]">
+            <div class="flex items-center justify-between rounded-2xl bg-white border border-sky-200/90 px-6 py-3 shadow-xs">
+              <span class="font-semibold text-slate-800">All Fontaine</span>
+              <span class="font-display font-extrabold text-sky-700">Rp 350.000</span>
+            </div>
+            <div class="flex items-center justify-between rounded-2xl bg-white border border-sky-200/90 px-6 py-3 shadow-xs">
+              <span class="font-semibold text-slate-800">All Natlan</span>
+              <span class="font-display font-extrabold text-sky-700">Rp 350.000</span>
+            </div>
+            <div class="flex items-center justify-between rounded-2xl bg-white border border-sky-200/90 px-6 py-3 shadow-xs">
+              <span class="font-semibold text-slate-800">All Nodkrai</span>
+              <span class="font-display font-extrabold text-sky-700">Rp 300.000</span>
+            </div>
+            <div class="flex items-center justify-between rounded-2xl bg-white border border-sky-200/90 px-6 py-3 shadow-xs">
+              <span class="font-semibold text-slate-800">All Snezhnaya</span>
+              <span class="font-display font-extrabold text-sky-700">Rp 300.000</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- ================================================ -->
+        <!-- 2. MIDDLE GAMEPLAY AREA (1080 x 880)             -->
+        <!-- ================================================ -->
+        <section
+          id="ov-gameplay-area"
+          class="relative w-full h-[880px] shrink-0 bg-game-grid flex items-center justify-center overflow-hidden transition-colors duration-200"
+        >
+          <div class="pointer-events-none absolute inset-4 border-2 border-dashed border-sky-300/75 rounded-3xl"></div>
+
+          <div id="gameplay-placeholder-label" class="flex flex-col items-center justify-center text-center px-12 select-none">
+            <div class="w-20 h-20 rounded-3xl bg-white/90 border border-sky-200 flex items-center justify-center mb-4 shadow-sm">
+              <svg class="w-10 h-10 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <div class="font-display font-extrabold text-[34px] text-slate-800">AREA GAMEPLAY (1080 × 880)</div>
+            <div class="text-[22px] text-slate-500 mt-1.5">
+              Pilih <span class="font-semibold text-sky-700">Chroma Hijau</span> atau <span class="font-semibold text-sky-700">Transparan</span> saat dipakai di Live Studio
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================ -->
+        <!-- 3. LOWER SECTION: ANTRIAN JOKI CARD (Right Side) -->
+        <!-- ================================================ -->
+        <footer
+          id="ov-footer"
+          class="w-full shrink-0 px-8 pt-5 pb-28 flex items-end justify-between gap-6 border-t-2 border-sky-200"
+          style="background: linear-gradient(180deg, #EFF6FF 0%, #FFFFFF 100%);"
+        >
+          <!-- Safe left & center spacing for TikTok comments, gifts & Top Like -->
+          <div
+            id="safe-zone-guide"
+            class="flex-1 h-[340px] rounded-3xl border border-dashed border-sky-300/80 bg-white/60 flex flex-col items-center justify-center text-center px-6"
+          >
+            <span class="font-display font-bold text-[22px] text-slate-500">
+              Area Aman Komentar, Gift &amp; Top Like
+            </span>
+            <span class="text-[18px] text-slate-400 mt-1">
+              Dibiarkan lega agar tidak menumpuk dengan UI TikTok LIVE
+            </span>
+          </div>
+
+          <!-- Calm White & Blue ANTRIAN JOKI Card on Right -->
+          <div class="calm-card w-[450px] shrink-0 rounded-3xl overflow-hidden">
+            <div class="px-6 py-4 bg-sky-100/90 border-b border-sky-200 flex items-center justify-between">
+              <h2 class="font-display font-extrabold text-[24px] tracking-wider text-sky-950 uppercase">
+                ANTRIAN JOKI
+              </h2>
+              <span class="text-[18px] font-bold text-sky-700">@paujoki</span>
+            </div>
+
+            <div id="ov-joki-queue" class="px-6 py-5 flex flex-col gap-3.5 text-[23px] text-slate-800">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </footer>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- RIGHT PANE: CLEAN CONTROL PANEL OUTSIDE 9:16 CANVAS       -->
+  <!-- ========================================================= -->
+  <aside
+    id="control-panel"
+    class="w-full lg:w-[390px] xl:w-[410px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-sky-200 flex flex-col h-auto lg:h-screen overflow-y-auto"
+  >
+    <!-- Control Panel Header -->
+    <div class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-sky-100 px-5 py-4 flex items-center justify-between gap-2">
+      <div>
+        <h2 class="font-display font-extrabold text-base text-slate-900">Kontrol Overlay</h2>
+        <p class="text-xs text-slate-500">Atur antrian &amp; tampilan pratinjau</p>
+      </div>
+      <button
+        type="button"
+        onclick="downloadStandaloneHTML()"
+        class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer shadow-xs shrink-0"
+      >
+        Unduh HTML
+      </button>
+    </div>
+
+    <div class="p-5 flex flex-col gap-5 pb-10">
+
+      <!-- Gameplay Preview Mode Switcher -->
+      <section class="rounded-2xl bg-slate-50 border border-sky-100 p-4 flex flex-col gap-2.5">
+        <h3 class="font-display font-bold text-xs uppercase tracking-wider text-sky-800">
+          Mode Pratinjau Gameplay
+        </h3>
+        <div class="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onclick="setGameplayMode('grid')"
+            class="py-2 px-2.5 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            Grid Game
+          </button>
+          <button
+            type="button"
+            onclick="setGameplayMode('chroma')"
+            class="py-2 px-2.5 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            Chroma
+          </button>
+          <button
+            type="button"
+            onclick="setGameplayMode('transparent')"
+            class="py-2 px-2.5 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            Transparan
+          </button>
+        </div>
+        <button
+          type="button"
+          onclick="toggleFullscreenMode()"
+          class="mt-1 w-full py-2.5 px-3 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-bold transition cursor-pointer"
+        >
+          Mode Capture Layar Penuh
+        </button>
+      </section>
+
+      <!-- Queue Management (Add, Toggle Status, Remove) -->
+      <section class="rounded-2xl bg-slate-50 border border-sky-100 p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-display font-bold text-xs uppercase tracking-wider text-sky-800">
+            Daftar Antrian Joki
+          </h3>
+          <span
+            id="badge-joki-count"
+            class="px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-200 text-[11px] font-bold text-sky-800"
+          >
+            3 Item
+          </span>
+        </div>
+
+        <form onsubmit="addJokiItem(event)" class="flex flex-col gap-2">
+          <input
+            id="inp-joki-order"
+            type="text"
+            placeholder="Nama Order (mis. All Fontaine)"
+            required
+            class="w-full rounded-xl bg-white border border-sky-200 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500"
+          />
+          <div class="flex gap-2">
+            <input
+              id="inp-joki-cust"
+              type="text"
+              placeholder="Customer (mis. Nae)"
+              required
+              class="flex-1 min-w-0 rounded-xl bg-white border border-sky-200 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-500"
+            />
+            <button
+              type="submit"
+              class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer shrink-0"
+            >
+              + Tambah
+            </button>
+          </div>
+        </form>
+
+        <div id="ctrl-joki-list" class="flex flex-col gap-2 max-h-[280px] overflow-y-auto pr-1">
+          <!-- Populated by JS -->
+        </div>
+      </section>
+
+    </div>
+  </aside>
+
+  <script>
+    // ===========================
+    // STATE DATA
+    // ===========================
+    let jokiQueue = [
+      { id: 1, order: 'Natlan 4 Area', customer: 'Nae', done: false },
+      { id: 2, order: 'Snezhnaya 7.2', customer: 'cailinn', done: false },
+      { id: 3, order: '2 Quest Sumeru', customer: 'iDann', done: true },
+    ];
+    let nextJokiId = 4;
+
+    // ===========================
+    // TOAST HELPER (No alert/confirm)
+    // ===========================
+    let toastTimeout = null;
+    function showToast(message) {
+      const box = document.getElementById('toast-box');
+      const text = document.getElementById('toast-text');
+      text.textContent = message;
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        box.classList.add('hidden');
+        box.classList.remove('flex');
+      }, 2200);
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ===========================
+    // RESPONSIVE 9:16 SCALING
+    // ===========================
+    function scaleOverlay() {
+      const wrapper = document.getElementById('overlay-stage-wrapper');
+      const frame = document.getElementById('overlay-frame');
+      if (!wrapper || !frame) return;
+
+      const availW = wrapper.clientWidth;
+      const availH = wrapper.clientHeight;
+      const scale = Math.min(availW / 1080, availH / 1920);
+      frame.style.transform = `scale(${scale})`;
+    }
+
+    window.addEventListener('resize', scaleOverlay);
+    window.addEventListener('load', () => {
+      scaleOverlay();
+      renderJokiQueue();
+    });
+
+    // ===========================
+    // GAMEPLAY PREVIEW MODES
+    // ===========================
+    function setGameplayMode(mode) {
+      const area = document.getElementById('ov-gameplay-area');
+      const label = document.getElementById('gameplay-placeholder-label');
+      const frame = document.getElementById('overlay-frame');
+
+      const btns = {
+        grid: document.getElementById('qb-grid'),
+        chroma: document.getElementById('qb-chroma'),
+        transparent: document.getElementById('qb-transparent'),
+      };
+
+      Object.values(btns).forEach((btn) => {
+        if (!btn) return;
+        btn.classList.remove('bg-sky-600', 'border-sky-700', 'text-white');
+        btn.classList.add('bg-white', 'border-sky-200', 'text-slate-700');
+      });
+
+      area.classList.remove('bg-game-grid', 'bg-chroma-green', 'bg-checkerboard');
+      document.body.classList.remove('transparent-body');
+
+      if (mode === 'grid') {
+        area.classList.add('bg-game-grid');
+        frame.style.background = '#F8FAFC';
+        label.classList.remove('hidden');
+        btns.grid.classList.add('bg-sky-600', 'border-sky-700', 'text-white');
+        btns.grid.classList.remove('bg-white', 'border-sky-200', 'text-slate-700');
+      } else if (mode === 'chroma') {
+        area.classList.add('bg-chroma-green');
+        frame.style.background = '#F8FAFC';
+        label.classList.add('hidden');
+        btns.chroma.classList.add('bg-sky-600', 'border-sky-700', 'text-white');
+        btns.chroma.classList.remove('bg-white', 'border-sky-200', 'text-slate-700');
+        showToast('Mode Chroma Hijau aktif');
+      } else if (mode === 'transparent') {
+        area.classList.add('bg-checkerboard');
+        frame.style.background = 'transparent';
+        label.classList.add('hidden');
+        document.body.classList.add('transparent-body');
+        btns.transparent.classList.add('bg-sky-600', 'border-sky-700', 'text-white');
+        btns.transparent.classList.remove('bg-white', 'border-sky-200', 'text-slate-700');
+        showToast('Mode Transparan aktif');
+      }
+    }
+
+    // ===========================
+    // FULLSCREEN CAPTURE TOGGLE
+    // ===========================
+    function toggleFullscreenMode() {
+      const isFull = document.body.classList.toggle('fullscreen-capture');
+      const restoreBtn = document.getElementById('show-controls-btn');
+      if (isFull) {
+        restoreBtn.classList.remove('hidden');
+        restoreBtn.classList.add('flex');
+      } else {
+        restoreBtn.classList.add('hidden');
+        restoreBtn.classList.remove('flex');
+      }
+      setTimeout(scaleOverlay, 60);
+    }
+
+    // ===========================
+    // QUEUE RENDER & ACTIONS
+    // ===========================
+    function renderJokiQueue() {
+      const ovList = document.getElementById('ov-joki-queue');
+      const ctrlList = document.getElementById('ctrl-joki-list');
+      const badge = document.getElementById('badge-joki-count');
+
+      badge.textContent = `${jokiQueue.length} Item`;
+
+      if (jokiQueue.length === 0) {
+        ovList.innerHTML = `<div class="text-center text-slate-400 text-[20px] py-6">Belum ada antrian aktif</div>`;
+        ctrlList.innerHTML = `<div class="text-center text-slate-400 text-xs py-3">Belum ada item antrian.</div>`;
+        return;
+      }
+
+      ovList.innerHTML = jokiQueue
+        .map((item) => {
+          const textStyle = item.done ? 'line-through text-slate-400' : 'font-semibold text-slate-800';
+          const pill = item.done
+            ? `<span class="ml-auto shrink-0 text-[16px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">Selesai</span>`
+            : `<span class="ml-auto shrink-0 text-[16px] font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-700 border border-sky-200">Antri</span>`;
+          return `
+            <div class="flex items-center gap-2.5 rounded-2xl bg-white/90 border border-sky-100 px-4 py-2.5">
+              <span class="text-sky-600 font-bold">-</span>
+              <span class="${textStyle} truncate">${escapeHtml(item.order)} <span class="text-slate-500 font-normal">(${escapeHtml(item.customer)})</span></span>
+              ${pill}
+            </div>
+          `;
+        })
+        .join('');
+
+      ctrlList.innerHTML = jokiQueue
+        .map((item) => {
+          const statusBtnClass = item.done
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            : 'bg-sky-100 text-sky-800 border-sky-200';
+          return `
+            <div class="flex items-center justify-between gap-2 bg-white border border-sky-100 rounded-xl px-3 py-2">
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold text-slate-800 truncate ${item.done ? 'line-through text-slate-400' : ''}">
+                  ${escapeHtml(item.order)} <span class="text-slate-500 font-normal">(${escapeHtml(item.customer)})</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick="toggleJokiStatus(${item.id})"
+                class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer shrink-0 ${statusBtnClass}"
+              >
+                ${item.done ? 'Selesai' : 'Antri'}
+              </button>
+              <button
+                type="button"
+                onclick="deleteJokiItem(${item.id})"
+                class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 text-xs font-bold transition cursor-pointer shrink-0"
+                title="Hapus"
+              >
+                ✕
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function addJokiItem(e) {
+      e.preventDefault();
+      const orderInp = document.getElementById('inp-joki-order');
+      const custInp = document.getElementById('inp-joki-cust');
+      const order = orderInp.value.trim();
+      const customer = custInp.value.trim();
+      if (!order || !customer) return;
+
+      jokiQueue.push({ id: nextJokiId++, order, customer, done: false });
+      orderInp.value = '';
+      custInp.value = '';
+      renderJokiQueue();
+      showToast(`Ditambahkan: ${order}`);
+    }
+
+    function toggleJokiStatus(id) {
+      const target = jokiQueue.find((q) => q.id === id);
+      if (!target) return;
+      target.done = !target.done;
+      renderJokiQueue();
+      showToast(target.done ? 'Status diubah menjadi Selesai' : 'Status diubah menjadi Antri');
+    }
+
+    function deleteJokiItem(id) {
+      jokiQueue = jokiQueue.filter((q) => q.id !== id);
+      renderJokiQueue();
+      showToast('Item antrian dihapus');
+    }
+
+    // ===========================
+    // DOWNLOAD STANDALONE HTML
+    // ===========================
+    function downloadStandaloneHTML() {
+      try {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'paujoki-tiktok-live-overlay-putih-biru.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('File HTML berhasil diunduh!');
+      } catch (err) {
+        console.error(err);
+        showToast('Gagal mengunduh file HTML');
+      }
+    }
+  </script>
+</body>
+</html>
